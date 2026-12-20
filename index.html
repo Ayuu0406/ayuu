@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tangkap Tumbuh: Laboratorium Gerak</title>
+  <style>
+    /* =====================================================================
+       VARIABEL & RESET — DIKUNCI PAS 100vw x 100dvh (TANPA SCROLLBAR)
+       ===================================================================== */
+    :root {
+      --emerald: #0f766e;
+      --emerald-light: #14b8a6;
+      --emerald-dark: #064e3b;
+      --amber: #f59e0b;
+      --amber-light: #fef3c7;
+      --sky: #0284c7;
+      --rose: #e11d48;
+      --violet: #7c3aed;
+      --white: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --glass: rgba(255, 255, 255, 0.90);
+      --glass-strong: rgba(255, 255, 255, 0.96);
+      --radius: 16px;
+      --shadow: 0 10px 28px rgba(6, 78, 59, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background: linear-gradient(135deg, #065f46 0%, #0f766e 45%, #0284c7 100%);
+      position: relative;
+      touch-action: none;
+    }
+
+    /* =====================================================================
+       BACKGROUND KAMERA AR PENUH (MIRRORED) + OVERLAY KETERBACAAN
+       ===================================================================== */
+    #camera-bg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      z-index: 0;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    #camera-bg.active {
+      opacity: 1;
+    }
+
+    #motion-canvas {
+      display: none; /* Canvas tersembunyi untuk frame-differencing ringan */
+    }
+
+    #bg-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background: linear-gradient(180deg, rgba(6, 78, 59, 0.48) 0%, rgba(15, 23, 42, 0.25) 50%, rgba(6, 78, 59, 0.62) 100%);
+      pointer-events: none;
+    }
+
+    /* Kursor Tangan / Indikator Gerak AR */
+    #motion-cursor {
+      position: fixed;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 4px solid #fef08a;
+      background: rgba(250, 204, 21, 0.30);
+      box-shadow: 0 0 22px rgba(250, 204, 21, 0.85), inset 0 0 12px rgba(255,255,255,0.6);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 25;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      transition: left 0.08s linear, top 0.08s linear;
+    }
+
+    #motion-cursor.visible {
+      display: flex;
+    }
+
+    /* Canvas Konfeti */
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 90;
+    }
+
+    /* =====================================================================
+       BADGE TUTOR COMPACT (SUDUT KIRI ATAS)
+       ===================================================================== */
+    .tutor-chip {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 60;
+      background: var(--glass-strong);
+      border: 2px solid var(--emerald-light);
+      border-radius: 999px;
+      padding: 4px 12px 4px 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: clamp(0.68rem, 1.3vw, 0.8rem);
+      font-weight: 800;
+      color: var(--emerald-dark);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+      max-width: 58vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tutor-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--emerald-light), var(--emerald));
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 0.72rem;
+    }
+
+    /* =====================================================================
+       KONTROL GLOBAL (SUDUT KANAN ATAS)
+       ===================================================================== */
+    .global-tools {
+      position: fixed;
+      top: 8px;
+      right: 8px;
+      z-index: 60;
+      display: flex;
+      gap: 6px;
+    }
+
+    .tool-btn {
+      background: var(--glass-strong);
+      border: 2px solid rgba(255,255,255,0.8);
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: clamp(0.7rem, 1.3vw, 0.82rem);
+      font-weight: 800;
+      color: var(--ink);
+      cursor: pointer;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.16);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .tool-btn:hover { background: #fff; border-color: var(--emerald-light); }
+    .tool-btn.off { background: #ffe4e6; color: var(--rose); border-color: #fda4af; }
+
+    /* =====================================================================
+       MANAJEMEN LAYAR (SEMUA PAS 100dvh TANPA SCROLL)
+       ===================================================================== */
+    .screen {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: none;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      padding: 46px 12px 10px;
+      overflow: hidden;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    /* =====================================================================
+       LAYAR 1: HOME (COMPACT, PROPORSIONAL DI PID)
+       ===================================================================== */
+    .home-wrap {
+      margin: auto;
+      width: 100%;
+      max-width: 820px;
+      background: var(--glass-strong);
+      border: 3px solid rgba(255,255,255,0.9);
+      border-radius: 22px;
+      padding: clamp(14px, 2.5vh, 24px) clamp(14px, 2.8vw, 26px);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: clamp(8px, 1.6vh, 14px);
+    }
+
+    .home-head {
+      text-align: center;
+    }
+
+    .home-badge {
+      display: inline-block;
+      background: #ccfbf1;
+      color: var(--emerald-dark);
+      border: 1px solid var(--emerald-light);
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-size: clamp(0.68rem, 1.3vw, 0.8rem);
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .home-title {
+      font-size: clamp(1.35rem, 3.6vw, 2.2rem);
+      font-weight: 900;
+      line-height: 1.1;
+      color: var(--emerald-dark);
+    }
+
+    .home-sub {
+      font-size: clamp(0.76rem, 1.5vw, 0.92rem);
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .setup-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      .setup-grid { grid-template-columns: 1fr; gap: 7px; }
+    }
+
+    .field-box {
+      background: #f8fafc;
+      border: 2px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 8px 10px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: var(--emerald-dark);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 5px;
+    }
+
+    .field-input {
+      width: 100%;
+      padding: 7px 10px;
+      border: 2px solid #cbd5e1;
+      border-radius: 9px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      outline: none;
+    }
+
+    .field-input:focus { border-color: var(--emerald-light); }
+
+    .seg-group {
+      display: flex;
+      gap: 5px;
+    }
+
+    .seg-btn {
+      flex: 1;
+      padding: 6px 4px;
+      border: 2px solid #cbd5e1;
+      border-radius: 9px;
+      background: #fff;
+      font-size: clamp(0.72rem, 1.4vw, 0.85rem);
+      font-weight: 800;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .seg-btn.active {
+      background: var(--emerald);
+      color: #fff;
+      border-color: var(--emerald-dark);
+    }
+
+    .home-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 18px;
+      font-size: clamp(0.82rem, 1.6vw, 0.98rem);
+      font-weight: 900;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.12s ease;
+    }
+
+    .btn:active { transform: scale(0.96); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--emerald-light), var(--emerald));
+      color: #fff;
+      box-shadow: 0 4px 0 var(--emerald-dark);
+      padding: 11px 28px;
+      font-size: clamp(0.95rem, 2vw, 1.15rem);
+    }
+    .btn-amber {
+      background: linear-gradient(135deg, #fbbf24, var(--amber));
+      color: #451a03;
+      box-shadow: 0 4px 0 #b45309;
+    }
+    .btn-sky {
+      background: linear-gradient(135deg, #38bdf8, var(--sky));
+      color: #fff;
+      box-shadow: 0 4px 0 #075985;
+    }
+    .btn-outline {
+      background: #fff;
+      color: var(--emerald-dark);
+      border: 2px solid var(--emerald-light);
+    }
+    .btn-danger {
+      background: #ffe4e6;
+      color: var(--rose);
+      border: 2px solid #fda4af;
+    }
+
+    /* =====================================================================
+       LAYAR 2: ARENA PERMAINAN (HUD + AREA JATUH + ZONA JAWABAN)
+       ===================================================================== */
+    #screen-game {
+      padding: 46px 10px 10px;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .hud-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: var(--glass);
+      border: 2px solid rgba(255,255,255,0.9);
+      border-radius: 14px;
+      padding: 6px 12px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.18);
+      flex-shrink: 0;
+    }
+
+    .hud-stats {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: clamp(0.75rem, 1.6vw, 0.92rem);
+      font-weight: 800;
+    }
+
+    .stat-pill {
+      background: #f1f5f9;
+      border-radius: 999px;
+      padding: 3px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 1.5px solid #cbd5e1;
+    }
+
+    .stat-pill.score { background: #ccfbf1; border-color: var(--emerald-light); color: var(--emerald-dark); }
+    .stat-pill.combo { background: #fef3c7; border-color: var(--amber); color: #92400e; }
+    .stat-pill.timer { background: #e0f2fe; border-color: var(--sky); color: #075985; }
+    .stat-pill.timer.low { background: #ffe4e6; border-color: var(--rose); color: var(--rose); animation: pulse 0.7s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.07); }
+    }
+
+    .round-banner {
+      text-align: center;
+      background: rgba(6, 78, 59, 0.85);
+      color: #fef3c7;
+      border: 2px solid rgba(254, 243, 199, 0.5);
+      border-radius: 10px;
+      padding: 4px 12px;
+      font-size: clamp(0.76rem, 1.6vw, 0.95rem);
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+
+    /* Arena Jatuh */
+    #play-arena {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      border-radius: 14px;
+      border: 2px dashed rgba(255,255,255,0.45);
+    }
+
+    .falling-obj {
+      position: absolute;
+      width: clamp(150px, 23vw, 220px);
+      background: rgba(255, 255, 255, 0.96);
+      border: 4px solid var(--amber);
+      border-radius: 18px;
+      padding: 8px 10px;
+      text-align: center;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.32);
+      cursor: grab;
+      z-index: 15;
+      transform: translateX(-50%);
+      transition: border-color 0.15s ease, transform 0.08s linear;
+    }
+
+    .falling-obj:active { cursor: grabbing; }
+    .falling-obj.dragging {
+      border-color: var(--sky);
+      box-shadow: 0 14px 30px rgba(2, 132, 199, 0.45);
+    }
+
+    .obj-icon {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 3px;
+    }
+
+    .obj-text {
+      font-size: clamp(0.84rem, 1.8vw, 1.08rem);
+      font-weight: 900;
+      line-height: 1.2;
+      color: var(--ink);
+    }
+
+    /* Zona Jawaban di Bawah */
+    #zones-bar {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      flex-shrink: 0;
+      height: clamp(78px, 15vh, 118px);
+    }
+
+    #zones-bar.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    #zones-bar.cols-4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .drop-zone {
+      background: var(--glass-strong);
+      border: 4px solid rgba(255,255,255,0.85);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 6px 8px;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.22);
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .drop-zone:hover, .drop-zone.highlight {
+      transform: translateY(-4px) scale(1.02);
+      background: #fef9c3;
+      border-color: var(--amber);
+    }
+
+    .drop-zone.flash-ok {
+      background: #bbf7d0 !important;
+      border-color: #16a34a !important;
+    }
+
+    .drop-zone.flash-no {
+      background: #fecdd3 !important;
+      border-color: #e11d48 !important;
+    }
+
+    .zone-title {
+      font-size: clamp(0.84rem, 1.9vw, 1.18rem);
+      font-weight: 900;
+      color: var(--emerald-dark);
+      line-height: 1.15;
+    }
+
+    .zone-hint {
+      font-size: clamp(0.66rem, 1.25vw, 0.8rem);
+      font-weight: 700;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Umpan Balik Edukatif Toast */
+    #edu-toast {
+      position: fixed;
+      top: 96px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      z-index: 50;
+      max-width: 92vw;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: clamp(0.78rem, 1.6vw, 0.94rem);
+      font-weight: 800;
+      text-align: center;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.28);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+    }
+
+    #edu-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #edu-toast.ok { background: #dcfce7; color: #14532d; border: 2px solid #22c55e; }
+    #edu-toast.no { background: #ffe4e6; color: #881337; border: 2px solid #e11d48; }
+
+    /* =====================================================================
+       LAYAR 3: HASIL AKHIR & PAPAN PERINGKAT
+       ===================================================================== */
+    .result-wrap {
+      margin: auto;
+      width: 100%;
+      max-width: 680px;
+      background: var(--glass-strong);
+      border: 3px solid rgba(255,255,255,0.9);
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .result-score {
+      font-size: clamp(2rem, 5vw, 3rem);
+      font-weight: 900;
+      color: var(--emerald-dark);
+      line-height: 1;
+    }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-card {
+      background: #f1f5f9;
+      border: 2px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 8px;
+      font-weight: 800;
+    }
+
+    .lb-list {
+      max-height: 150px;
+      overflow-y: auto;
+      text-align: left;
+      background: #f8fafc;
+      border: 2px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 6px 10px;
+    }
+
+    .lb-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 5px 4px;
+      border-bottom: 1px dashed #cbd5e1;
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+
+    .lb-row:last-child { border-bottom: none; }
+
+    /* =====================================================================
+       MODAL (PETUNJUK, KALIBRASI KAMERA, PERINGKAT)
+       ===================================================================== */
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(15, 23, 42, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+
+    .modal.show { display: flex; }
+
+    .modal-box {
+      background: #fff;
+      border-radius: 20px;
+      max-width: 520px;
+      width: 100%;
+      padding: 18px 20px;
+      box-shadow: 0 24px 48px rgba(0,0,0,0.3);
+      max-height: 88dvh;
+      overflow-y: auto;
+    }
+
+    .modal-box h3 {
+      color: var(--emerald-dark);
+      margin-bottom: 10px;
+      font-size: 1.2rem;
+    }
+
+    .modal-box ul, .modal-box ol {
+      padding-left: 18px;
+      font-size: 0.9rem;
+      line-height: 1.45;
+      margin-bottom: 12px;
+    }
+
+    .modal-box li { margin-bottom: 5px; }
+
+    .calib-preview {
+      position: relative;
+      width: 100%;
+      height: 160px;
+      background: #0f172a;
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #e2e8f0;
+      font-weight: 700;
+      font-size: 0.88rem;
+    }
+
+    .calib-bar {
+      height: 14px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 6px 0 12px;
+    }
+
+    .calib-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--emerald-light), var(--amber));
+      transition: width 0.08s linear;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- BACKGROUND KAMERA AR PENUH (TIDAK DIREKAM / TIDAK DIKIRIM) -->
+  <video id="camera-bg" autoplay playsinline muted></video>
+  <canvas id="motion-canvas" width="96" height="54"></canvas>
+  <div id="bg-overlay"></div>
+
+  <!-- KURSOR SENSOR GERAK TANGAN -->
+  <div id="motion-cursor" aria-hidden="true">✋</div>
+
+  <!-- KONFETI -->
+  <canvas id="confetti-canvas"></canvas>
+
+  <!-- BADGE TUTOR COMPACT (SUDUT KIRI ATAS) -->
+  <div class="tutor-chip" title="Tutor Pembuat Game">
+    <span class="tutor-dot">👩‍🏫</span>
+    <span>Firtri Ayu Ramadani • PKBM TUAH SEPAKAT</span>
+  </div>
+
+  <!-- KONTROL GLOBAL (SUDUT KANAN ATAS) -->
+  <div class="global-tools">
+    <button id="btn-audio" class="tool-btn" type="button" title="Suara">🔊 <span class="hide-sm">Suara</span></button>
+    <button id="btn-fs" class="tool-btn" type="button" title="Layar Penuh">⛶ <span class="hide-sm">Full</span></button>
+  </div>
+
+  <!-- UMPAN BALIK EDUKATIF TOAST -->
+  <div id="edu-toast"></div>
+
+  <!-- =====================================================================
+       LAYAR 1: HOME / PEMBUKA COMPACT
+       ===================================================================== -->
+  <section id="screen-home" class="screen active">
+    <div class="home-wrap">
+      <div class="home-head">
+        <span class="home-badge">IPA Paket A • Perkembangan Makhluk Hidup</span>
+        <h1 class="home-title">Tangkap Tumbuh: Laboratorium Gerak</h1>
+        <p class="home-sub">Arahkan objek yang jatuh ke zona jawaban tepat dengan kibasan tangan di kamera AR, sentuhan layar PID, atau mouse!</p>
+      </div>
+
+      <div class="setup-grid">
+        <div class="field-box">
+          <label class="field-label" for="inp-name">Nama Panggilan (Opsional)</label>
+          <input id="inp-name" class="field-input" type="text" placeholder="Contoh: Budi" maxlength="20" />
+        </div>
+
+        <div class="field-box">
+          <span class="field-label">Mode Kontrol</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn active" data-ctrl="camera">📷 Kamera AR + Sentuh</button>
+            <button type="button" class="seg-btn" data-ctrl="touch">👆 Sentuh Saja</button>
+          </div>
+        </div>
+
+        <div class="field-box">
+          <span class="field-label">Durasi Bermain</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" data-dur="60">60 dtk</button>
+            <button type="button" class="seg-btn active" data-dur="90">90 dtk</button>
+            <button type="button" class="seg-btn" data-dur="120">120 dtk</button>
+          </div>
+        </div>
+
+        <div class="field-box">
+          <span class="field-label">Tingkat Kesulitan</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn active" data-diff="mudah">Mudah</button>
+            <button type="button" class="seg-btn" data-diff="sedang">Sedang</button>
+            <button type="button" class="seg-btn" data-diff="sulit">Sulit</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="home-actions">
+        <button id="btn-petunjuk" class="btn btn-outline" type="button">📖 Petunjuk</button>
+        <button id="btn-kalibrasi" class="btn btn-sky" type="button">📷 Kalibrasi Kamera</button>
+        <button id="btn-lb-open" class="btn btn-amber" type="button">🏆 Peringkat</button>
+        <button id="btn-mulai" class="btn btn-primary" type="button">🚀 MULAI MAIN</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       LAYAR 2: PERMAINAN UTAMA
+       ===================================================================== -->
+  <section id="screen-game" class="screen">
+    <div class="hud-bar">
+      <div class="hud-stats">
+        <span class="stat-pill" id="hud-name">👤 Pemain</span>
+        <span class="stat-pill score" id="hud-score">⭐ 0</span>
+        <span class="stat-pill combo" id="hud-combo">🔥 x1</span>
+        <span class="stat-pill timer" id="hud-timer">⏱️ 90d</span>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button id="btn-game-calib" class="tool-btn" type="button">📷 Kalibrasi</button>
+        <button id="btn-game-exit" class="tool-btn off" type="button">← Keluar</button>
+      </div>
+    </div>
+
+    <div id="round-banner" class="round-banner">Ronde 1: Pertumbuhan vs Perkembangan</div>
+
+    <div id="play-arena"></div>
+
+    <div id="zones-bar"></div>
+  </section>
+
+  <!-- =====================================================================
+       LAYAR 3: HASIL AKHIR
+       ===================================================================== -->
+  <section id="screen-result" class="screen">
+    <div class="result-wrap">
+      <h2 style="font-size:1.5rem; color:var(--emerald-dark);">🎉 Permainan Selesai!</h2>
+      <div class="result-score" id="res-score">0</div>
+      <p style="font-weight:700; color:var(--muted);" id="res-player">Pemain</p>
+
+      <div class="stats-row">
+        <div class="stat-card">✅ Benar<br /><span id="res-ok" style="color:var(--emerald); font-size:1.2rem;">0</span></div>
+        <div class="stat-card">❌ Salah<br /><span id="res-no" style="color:var(--rose); font-size:1.2rem;">0</span></div>
+        <div class="stat-card">🔥 Max Combo<br /><span id="res-combo" style="color:var(--amber); font-size:1.2rem;">x1</span></div>
+      </div>
+
+      <div style="text-align:left; font-size:0.84rem; font-weight:800; color:var(--emerald-dark);">
+        🏆 Papan Peringkat Lokal (Top 8):
+      </div>
+      <div id="res-lb" class="lb-list"></div>
+
+      <div class="home-actions">
+        <button id="btn-play-again" class="btn btn-primary" type="button">🔄 Main Lagi</button>
+        <button id="btn-go-home" class="btn btn-outline" type="button">🏠 Beranda</button>
+        <button id="btn-reset-lb" class="btn btn-danger" type="button">🗑️ Hapus Peringkat</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       MODAL PETUNJUK
+       ===================================================================== -->
+  <div id="modal-petunjuk" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>📖 Petunjuk Bermain</h3>
+      <ol>
+        <li>Objek pembelajaran (kartu IPA) akan <strong>jatuh dari atas layar</strong> menuju zona jawaban di bawah.</li>
+        <li><strong>Mode Kamera AR:</strong> Izinkan akses kamera. Layar kamera akan menjadi latar belakang penuh. Kibaskan tangan di depan kamera pada sisi kiri, tengah, atau kanan untuk mengarahkan objek yang sedang jatuh ke zona jawaban yang benar.</li>
+        <li><strong>Mode Sentuh PID / Mouse:</strong> Seret (drag) kartu yang jatuh ke zona jawaban, atau <strong>klik langsung zona jawaban</strong> untuk memindahkan kartu ke zona tersebut.</li>
+        <li><strong>Keyboard:</strong> Gunakan tombol panah ⬅️ / ➡️ untuk menggeser kartu dengan cepat.</li>
+        <li>Privasi aman: Gambar kamera diproses lokal di perangkat Anda untuk deteksi gerak saja, <strong>tidak direkam dan tidak dikirim</strong> ke mana pun.</li>
+      </ol>
+      <button class="btn btn-primary modal-close" type="button" style="width:100%;">Mengerti!</button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL KALIBRASI KAMERA
+       ===================================================================== -->
+  <div id="modal-kalibrasi" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>📷 Kalibrasi Sensor Gerakan Kamera</h3>
+      <div id="calib-status" class="calib-preview">
+        Kamera belum aktif. Klik tombol "Aktifkan Kamera" di bawah.
+      </div>
+      <label style="font-size:0.84rem; font-weight:800; color:var(--emerald-dark);">
+        Tingkat Gerakan Terdeteksi:
+      </label>
+      <div class="calib-bar"><div id="calib-fill" class="calib-fill"></div></div>
+
+      <label style="font-size:0.84rem; font-weight:800; color:var(--emerald-dark); display:flex; justify-content:space-between;">
+        <span>Sensitivitas Sensor</span>
+        <span id="sens-val">28</span>
+      </label>
+      <input id="inp-sens" type="range" min="10" max="60" value="28" style="width:100%; margin:6px 0 14px;" />
+
+      <div class="home-actions">
+        <button id="btn-calib-start" class="btn btn-sky" type="button">Aktifkan Kamera</button>
+        <button id="btn-calib-stop" class="btn btn-danger" type="button">Matikan Kamera</button>
+        <button class="btn btn-primary modal-close" type="button">Selesai</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL PAPAN PERINGKAT
+       ===================================================================== -->
+  <div id="modal-lb" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>🏆 Papan Peringkat Lokal</h3>
+      <div id="modal-lb-list" class="lb-list" style="max-height:240px; margin-bottom:12px;"></div>
+      <div class="home-actions">
+        <button id="btn-modal-reset-lb" class="btn btn-danger" type="button">Hapus Peringkat</button>
+        <button class="btn btn-primary modal-close" type="button">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =====================================================================
+         BANK KATEGORI & OBJEK PEMBELAJARAN IPA PAKET A
+         ===================================================================== */
+      const ROUNDS = [
+        {
+          title: "Ronde 1: Pertumbuhan vs Perkembangan",
+          zones: [
+            { id: "pertumbuhan", label: "PERTUMBUHAN", hint: "Bisa diukur (tinggi/berat)" },
+            { id: "perkembangan", label: "PERKEMBANGAN", hint: "Menuju dewasa / fungsi" }
+          ],
+          items: [
+            { text: "Tinggi badan bertambah 5 cm", ans: "pertumbuhan", icon: "📏", why: "Pertambahan tinggi dapat diukur dengan angka (kuantitatif), sehingga disebut pertumbuhan." },
+            { text: "Berat badan bayi naik 1 kg", ans: "pertumbuhan", icon: "⚖️", why: "Berat badan yang naik adalah ukuran kuantitatif (pertumbuhan)." },
+            { text: "Batang pohon menjadi lebih tinggi", ans: "pertumbuhan", icon: "🌳", why: "Penambahan ukuran batang adalah ciri pertumbuhan." },
+            { text: "Bayi mulai belajar berjalan", ans: "perkembangan", icon: "🚶", why: "Kemampuan berjalan menunjukkan pematangan fungsi tubuh (perkembangan)." },
+            { text: "Anak mulai lancar berbicara", ans: "perkembangan", icon: "🗣️", why: "Kecakapan berbicara adalah proses menuju kedewasaan (perkembangan)." },
+            { text: "Pohon mangga mulai berbuah", ans: "perkembangan", icon: "🥭", why: "Munculnya buah menandakan kematangan organ reproduksi tumbuhan (perkembangan)." }
+          ]
+        },
+        {
+          title: "Ronde 2: Faktor Internal vs Faktor Eksternal",
+          zones: [
+            { id: "internal", label: "FAKTOR INTERNAL", hint: "Dari dalam tubuh" },
+            { id: "eksternal", label: "FAKTOR EKSTERNAL", hint: "Dari lingkungan luar" }
+          ],
+          items: [
+            { text: "Gen (keturunan orang tua)", ans: "internal", icon: "🧬", why: "Gen berada di dalam tubuh dan menentukan sifat pertumbuhan (faktor internal)." },
+            { text: "Hormon pertumbuhan", ans: "internal", icon: "⚗️", why: "Hormon diproduksi dari dalam tubuh makhluk hidup (faktor internal)." },
+            { text: "Cahaya matahari", ans: "eksternal", icon: "☀️", why: "Cahaya matahari berasal dari lingkungan luar (faktor eksternal)." },
+            { text: "Air dan kelembapan", ans: "eksternal", icon: "💧", why: "Air dibutuhkan dari lingkungan luar untuk perkecambahan (faktor eksternal)." },
+            { text: "Suhu lingkungan", ans: "eksternal", icon: "🌡️", why: "Suhu udara adalah kondisi lingkungan luar (faktor eksternal)." },
+            { text: "Nutrisi dan tanah subur", ans: "eksternal", icon: "🌱", why: "Zat hara dari tanah merupakan faktor eksternal." }
+          ]
+        },
+        {
+          title: "Ronde 3: Tahapan Hidup & Metamorfosis",
+          zones: [
+            { id: "sempurna", label: "METAMORFOSIS SEMPURNA", hint: "Ada tahap pupa/kepompong" },
+            { id: "tidak_sempurna", label: "TIDAK SEMPURNA", hint: "Tanpa pupa (nimfa)" },
+            { id: "tanpa", label: "TANPA METAMORFOSIS", hint: "Bentuk sama sejak lahir" }
+          ],
+          items: [
+            { text: "Kupu-kupu", ans: "sempurna", icon: "🦋", why: "Kupu-kupu melewati telur → ulat → kepompong (pupa) → dewasa." },
+            { text: "Katak", ans: "sempurna", icon: "🐸", why: "Katak mengalami perubahan bentuk drastis dari berudu ke katak dewasa." },
+            { text: "Nyamuk", ans: "sempurna", icon: "🦟", why: "Nyamuk melalui telur → jentik → pupa → nyamuk dewasa." },
+            { text: "Belalang", ans: "tidak_sempurna", icon: "🦗", why: "Belalang melalui telur → nimfa → belalang dewasa (tanpa pupa)." },
+            { text: "Kecoa", ans: "tidak_sempurna", icon: "🪳", why: "Kecoa tidak melewati tahap kepompong (metamorfosis tidak sempurna)." },
+            { text: "Kucing", ans: "tanpa", icon: "🐱", why: "Kucing melahirkan anak yang bentuknya sudah mirip induknya." }
+          ]
+        },
+        {
+          title: "Ronde 4: Langkah Percobaan Ilmiah",
+          zones: [
+            { id: "persiapan", label: "PERSIAPAN", hint: "Alat, bahan & variabel" },
+            { id: "pelaksanaan", label: "PENGAMATAN", hint: "Ukur & catat data" },
+            { id: "kesimpulan", label: "KESIMPULAN", hint: "Hasil uji percobaan" }
+          ],
+          items: [
+            { text: "Menyiapkan biji & pot kontrol", ans: "persiapan", icon: "🪴", why: "Menyiapkan alat, bahan, dan variabel kontrol dilakukan di tahap persiapan." },
+            { text: "Mengukur tinggi kecambah harian", ans: "pelaksanaan", icon: "📐", why: "Pengukuran tinggi tanaman tiap hari adalah tahap pengamatan." },
+            { text: "Mencatat jumlah daun yang tumbuh", ans: "pelaksanaan", icon: "📝", why: "Mencatat perubahan termasuk pengumpulan data pengamatan." },
+            { text: "Menyimpulkan cahaya memengaruhi tinggi", ans: "kesimpulan", icon: "💡", why: "Menarik arti dari data percobaan dilakukan di tahap kesimpulan." }
+          ]
+        }
+      ];
+
+      /* =====================================================================
+         AUDIO SINTETIS (WEB AUDIO API)
+         ===================================================================== */
+      let audioCtx = null;
+      let isMuted = false;
+
+      function playTone(freq, dur, type = "triangle", vol = 0.12) {
+        if (isMuted) return;
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + dur);
+        } catch (e) {}
+      }
+
+      const sfx = {
+        click: () => playTone(520, 0.06, "triangle", 0.08),
+        ok: () => { playTone(523, 0.1); setTimeout(() => playTone(784, 0.18), 90); },
+        no: () => { playTone(240, 0.14, "sawtooth", 0.08); setTimeout(() => playTone(180, 0.2, "sawtooth", 0.08), 110); },
+        win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.22), i * 120))
+      };
+
+      /* =====================================================================
+         KONFETI RINGAN
+         ===================================================================== */
+      const confettiCanvas = document.getElementById("confetti-canvas");
+      const cCtx = confettiCanvas.getContext("2d");
+      function launchConfetti() {
+        confettiCanvas.width = window.innerWidth;
+        confettiCanvas.height = window.innerHeight;
+        const colors = ["#14b8a6", "#f59e0b", "#38bdf8", "#e11d48", "#4ade80"];
+        const pieces = Array.from({ length: 70 }, () => ({
+          x: Math.random() * confettiCanvas.width,
+          y: Math.random() * -200,
+          r: Math.random() * 6 + 4,
+          vx: (Math.random() - 0.5) * 3,
+          vy: Math.random() * 3.5 + 2.5,
+          c: colors[Math.floor(Math.random() * colors.length)]
+        }));
+        const start = performance.now();
+        function step(now) {
+          cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+          pieces.forEach((p) => {
+            p.x += p.vx; p.y += p.vy;
+            cCtx.fillStyle = p.c;
+            cCtx.fillRect(p.x, p.y, p.r, p.r * 1.3);
+          });
+          if (now - start < 2400) requestAnimationFrame(step);
+          else cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        }
+        requestAnimationFrame(step);
+      }
+
+      /* =====================================================================
+         SENSOR KAMERA AR (FRAME-DIFFERENCING LOKAL, TANPA REKAM/KIRIM)
+         ===================================================================== */
+      const videoEl = document.getElementById("camera-bg");
+      const mCanvas = document.getElementById("motion-canvas");
+      const mCtx = mCanvas.getContext("2d", { willReadFrequently: true });
+      const cursorEl = document.getElementById("motion-cursor");
+      let cameraStream = null;
+      let prevFrame = null;
+      let motionSensitivity = 28;
+      let motionRaf = null;
+      let lastMotionX = 0.5;
+      let motionActive = false;
+
+      async function startCamera() {
+        try {
+          if (cameraStream) return true;
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 } },
+            audio: false
+          });
+          cameraStream = stream;
+          videoEl.srcObject = stream;
+          videoEl.classList.add("active");
+          document.getElementById("calib-status").textContent = "✅ Kamera aktif! Latar belakang AR berjalan.";
+          motionActive = true;
+          loopMotion();
+          return true;
+        } catch (err) {
+          document.getElementById("calib-status").textContent = "⚠️ Kamera tidak tersedia/ditolak. Gunakan mode Sentuh / Mouse.";
+          return false;
+        }
+      }
+
+      function stopCamera() {
+        motionActive = false;
+        if (motionRaf) cancelAnimationFrame(motionRaf);
+        if (cameraStream) {
+          cameraStream.getTracks().forEach((t) => t.stop());
+          cameraStream = null;
+        }
+        videoEl.srcObject = null;
+        videoEl.classList.remove("active");
+        cursorEl.classList.remove("visible");
+        prevFrame = null;
+        document.getElementById("calib-status").textContent = "Kamera dimatikan. Mode sentuh tetap aktif.";
+      }
+
+      function loopMotion() {
+        if (!motionActive) return;
+        if (videoEl.readyState === 4) {
+          const w = mCanvas.width;
+          const h = mCanvas.height;
+          mCtx.save();
+          mCtx.scale(-1, 1);
+          mCtx.drawImage(videoEl, -w, 0, w, h);
+          mCtx.restore();
+
+          const curr = mCtx.getImageData(0, 0, w, h).data;
+          if (prevFrame) {
+            let sumX = 0, sumY = 0, count = 0;
+            const threshold = 75 - motionSensitivity; // Makin tinggi sensitivitas, makin kecil ambang batas
+            for (let y = 0; y < h; y += 2) {
+              for (let x = 0; x < w; x += 2) {
+                const i = (y * w + x) * 4;
+                const diff = Math.abs(curr[i] - prevFrame[i]) + Math.abs(curr[i+1] - prevFrame[i+1]) + Math.abs(curr[i+2] - prevFrame[i+2]);
+                if (diff > threshold) {
+                  sumX += x;
+                  sumY += y;
+                  count++;
+                }
+              }
+            }
+            const energy = Math.min(100, Math.round((count / 120) * 100));
+            const fillEl = document.getElementById("calib-fill");
+            if (fillEl) fillEl.style.width = energy + "%";
+
+            if (count > 22) {
+              const normX = sumX / count / w;
+              const normY = sumY / count / h;
+              lastMotionX = lastMotionX * 0.65 + normX * 0.35;
+              cursorEl.style.left = (lastMotionX * window.innerWidth) + "px";
+              cursorEl.style.top = (normY * window.innerHeight) + "px";
+              cursorEl.classList.add("visible");
+
+              // Jika sedang bermain, dorong objek jatuh mengikuti kibasan tangan
+              if (game.running && game.activeObj) {
+                game.activeObj.xPct = Math.max(10, Math.min(90, lastMotionX * 100));
+                game.activeObj.el.style.left = game.activeObj.xPct + "%";
+                highlightZoneAt(game.activeObj.xPct);
+              }
+            }
+          }
+          prevFrame = new Uint8ClampedArray(curr);
+        }
+        motionRaf = requestAnimationFrame(loopMotion);
+      }
+
+      /* =====================================================================
+         STATE GAME & LOGIKA
+         ===================================================================== */
+      const LS_KEY = "tangkap_tumbuh_lb_v1";
+      let cfg = { ctrl: "camera", dur: 90, diff: "mudah", name: "Pemain" };
+      let game = {
+        running: false,
+        score: 0,
+        combo: 1,
+        maxCombo: 1,
+        ok: 0,
+        no: 0,
+        timeLeft: 90,
+        roundIdx: 0,
+        roundSwitchCounter: 0,
+        activeObj: null,
+        timerId: null,
+        rafId: null,
+        lastTs: 0
+      };
+
+      const arenaEl = document.getElementById("play-arena");
+      const zonesEl = document.getElementById("zones-bar");
+      const toastEl = document.getElementById("edu-toast");
+      let toastTimer = null;
+
+      function showScreen(id) {
+        document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+        document.getElementById(id).classList.add("active");
+      }
+
+      function showEduToast(isOk, text) {
+        toastEl.textContent = text;
+        toastEl.className = "show " + (isOk ? "ok" : "no");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toastEl.className = ""; }, 2300);
+      }
+
+      function getSpeed() {
+        if (cfg.diff === "mudah") return 9.5;   // % tinggi arena per detik
+        if (cfg.diff === "sedang") return 13.5;
+        return 18.0;
+      }
+
+      function renderZones() {
+        const round = ROUNDS[game.roundIdx];
+        document.getElementById("round-banner").textContent = round.title;
+        zonesEl.className = round.zones.length === 3 ? "cols-3" : (round.zones.length === 4 ? "cols-4" : "");
+        zonesEl.innerHTML = "";
+        round.zones.forEach((z) => {
+          const div = document.createElement("div");
+          div.className = "drop-zone";
+          div.dataset.zoneId = z.id;
+          div.innerHTML = `<div class="zone-title">${z.label}</div><div class="zone-hint">${z.hint}</div>`;
+          div.addEventListener("click", () => {
+            if (!game.running || !game.activeObj) return;
+            resolveObject(z.id);
+          });
+          zonesEl.appendChild(div);
+        });
+      }
+
+      function highlightZoneAt(xPct) {
+        const round = ROUNDS[game.roundIdx];
+        const idx = Math.min(round.zones.length - 1, Math.floor((xPct / 100) * round.zones.length));
+        zonesEl.querySelectorAll(".drop-zone").forEach((el, i) => {
+          el.classList.toggle("highlight", i === idx);
+        });
+      }
+
+      function spawnObject() {
+        if (!game.running) return;
+        arenaEl.innerHTML = "";
+        const round = ROUNDS[game.roundIdx];
+        const item = round.items[Math.floor(Math.random() * round.items.length)];
+        const el = document.createElement("div");
+        el.className = "falling-obj";
+        const startX = 20 + Math.random() * 60;
+        el.style.left = startX + "%";
+        el.style.top = "0%";
+        el.innerHTML = `<div class="obj-icon" style="font-size:1.75rem;">${item.icon}</div><div class="obj-text">${item.text}</div>`;
+
+        // Drag & Drop Sentuh / Mouse
+        let dragging = false;
+        const onMove = (clientX, clientY) => {
+          if (!dragging || !game.activeObj) return;
+          const rect = arenaEl.getBoundingClientRect();
+          const xPct = Math.max(8, Math.min(92, ((clientX - rect.left) / rect.width) * 100));
+          const yPct = Math.max(0, Math.min(92, ((clientY - rect.top) / rect.height) * 100));
+          game.activeObj.xPct = xPct;
+          game.activeObj.yPct = yPct;
+          el.style.left = xPct + "%";
+          el.style.top = yPct + "%";
+          highlightZoneAt(xPct);
+        };
+
+        el.addEventListener("pointerdown", (e) => {
+          dragging = true;
+          el.classList.add("dragging");
+          el.setPointerCapture(e.pointerId);
+        });
+        el.addEventListener("pointermove", (e) => onMove(e.clientX, e.clientY));
+        el.addEventListener("pointerup", () => {
+          if (!dragging) return;
+          dragging = false;
+          el.classList.remove("dragging");
+          if (game.activeObj && game.activeObj.yPct >= 58) {
+            const idx = Math.min(round.zones.length - 1, Math.floor((game.activeObj.xPct / 100) * round.zones.length));
+            resolveObject(round.zones[idx].id);
+          }
+        });
+
+        arenaEl.appendChild(el);
+        game.activeObj = { data: item, el, xPct: startX, yPct: 0 };
+        highlightZoneAt(startX);
+      }
+
+      function resolveObject(chosenZoneId) {
+        if (!game.activeObj) return;
+        const obj = game.activeObj;
+        game.activeObj = null;
+        const isCorrect = obj.data.ans === chosenZoneId;
+        const zoneEl = zonesEl.querySelector(`[data-zone-id="${chosenZoneId}"]`);
+
+        if (isCorrect) {
+          sfx.ok();
+          game.ok += 1;
+          const pts = 10 * game.combo;
+          game.score += pts;
+          game.combo = Math.min(5, game.combo + 1);
+          game.maxCombo = Math.max(game.maxCombo, game.combo);
+          if (zoneEl) { zoneEl.classList.add("flash-ok"); setTimeout(() => zoneEl.classList.remove("flash-ok"), 320); }
+          showEduToast(true, `✅ +${pts} Poin! ${obj.data.why}`);
+        } else {
+          sfx.no();
+          game.no += 1;
+          game.combo = 1;
+          if (zoneEl) { zoneEl.classList.add("flash-no"); setTimeout(() => zoneEl.classList.remove("flash-no"), 320); }
+          showEduToast(false, `❌ Belum tepat! ${obj.data.why}`);
+        }
+
+        updateHUD();
+        obj.el.remove();
+
+        // Ganti ronde setiap 4 objek agar semua 4 tujuan pembelajaran tercakup
+        game.roundSwitchCounter += 1;
+        if (game.roundSwitchCounter >= 4) {
+          game.roundSwitchCounter = 0;
+          game.roundIdx = (game.roundIdx + 1) % ROUNDS.length;
+          renderZones();
+        }
+        setTimeout(() => { if (game.running) spawnObject(); }, 260);
+      }
+
+      function updateHUD() {
+        document.getElementById("hud-name").textContent = "👤 " + cfg.name;
+        document.getElementById("hud-score").textContent = "⭐ " + game.score;
+        document.getElementById("hud-combo").textContent = "🔥 x" + game.combo;
+        const tEl = document.getElementById("hud-timer");
+        tEl.textContent = "⏱️ " + game.timeLeft + "d";
+        tEl.classList.toggle("low", game.timeLeft <= 10);
+      }
+
+      function gameLoop(ts) {
+        if (!game.running) return;
+        if (!game.lastTs) game.lastTs = ts;
+        const dt = (ts - game.lastTs) / 1000;
+        game.lastTs = ts;
+
+        if (game.activeObj) {
+          game.activeObj.yPct += getSpeed() * dt;
+          game.activeObj.el.style.top = game.activeObj.yPct + "%";
+          if (game.activeObj.yPct >= 82) {
+            const round = ROUNDS[game.roundIdx];
+            const idx = Math.min(round.zones.length - 1, Math.floor((game.activeObj.xPct / 100) * round.zones.length));
+            resolveObject(round.zones[idx].id);
+          }
+        }
+        game.rafId = requestAnimationFrame(gameLoop);
+      }
+
+      async function startGame() {
+        sfx.click();
+        cfg.name = document.getElementById("inp-name").value.trim() || "Penjaga Alam";
+        if (cfg.ctrl === "camera") {
+          await startCamera();
+        } else {
+          stopCamera();
+        }
+        game = {
+          running: true, score: 0, combo: 1, maxCombo: 1, ok: 0, no: 0,
+          timeLeft: cfg.dur, roundIdx: 0, roundSwitchCounter: 0,
+          activeObj: null, timerId: null, rafId: null, lastTs: 0
+        };
+        updateHUD();
+        renderZones();
+        showScreen("screen-game");
+        spawnObject();
+        game.rafId = requestAnimationFrame(gameLoop);
+        game.timerId = setInterval(() => {
+          game.timeLeft -= 1;
+          updateHUD();
+          if (game.timeLeft <= 0) endGame();
+        }, 1000);
+      }
+
+      function stopGame() {
+        game.running = false;
+        clearInterval(game.timerId);
+        cancelAnimationFrame(game.rafId);
+        arenaEl.innerHTML = "";
+        game.activeObj = null;
+      }
+
+      function endGame() {
+        stopGame();
+        sfx.win();
+        launchConfetti();
+        saveLeaderboard({ name: cfg.name, score: game.score, ok: game.ok, diff: cfg.diff });
+        document.getElementById("res-score").textContent = game.score;
+        document.getElementById("res-player").textContent = `${cfg.name} • Mode ${cfg.diff.toUpperCase()} (${cfg.dur}d)`;
+        document.getElementById("res-ok").textContent = game.ok;
+        document.getElementById("res-no").textContent = game.no;
+        document.getElementById("res-combo").textContent = "x" + game.maxCombo;
+        renderLB("res-lb");
+        showScreen("screen-result");
+      }
+
+      /* =====================================================================
+         PAPAN PERINGKAT LOKAL (localStorage)
+         ===================================================================== */
+      function loadLB() {
+        try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch { return []; }
+      }
+      function saveLeaderboard(entry) {
+        const list = loadLB();
+        list.push(entry);
+        list.sort((a, b) => b.score - a.score);
+        localStorage.setItem(LS_KEY, JSON.stringify(list.slice(0, 8)));
+      }
+      function renderLB(elId) {
+        const el = document.getElementById(elId);
+        const list = loadLB();
+        if (list.length === 0) {
+          el.innerHTML = `<div style="text-align:center; padding:12px; color:#64748b; font-size:0.86rem;">Belum ada skor tersimpan.</div>`;
+          return;
+        }
+        el.innerHTML = list.map((it, i) => `
+          <div class="lb-row">
+            <span>${i + 1}. ${it.name} <small style="color:#64748b;">(${it.diff})</small></span>
+            <strong style="color:var(--emerald-dark);">${it.score} pts</strong>
+          </div>
+        `).join("");
+      }
+
+      /* =====================================================================
+         EVENT LISTENER UI & KEYBOARD
+         ===================================================================== */
+      document.querySelectorAll("[data-ctrl]").forEach((b) => b.addEventListener("click", () => {
+        sfx.click();
+        document.querySelectorAll("[data-ctrl]").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        cfg.ctrl = b.dataset.ctrl;
+      }));
+      document.querySelectorAll("[data-dur]").forEach((b) => b.addEventListener("click", () => {
+        sfx.click();
+        document.querySelectorAll("[data-dur]").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        cfg.dur = Number(b.dataset.dur);
+      }));
+      document.querySelectorAll("[data-diff]").forEach((b) => b.addEventListener("click", () => {
+        sfx.click();
+        document.querySelectorAll("[data-diff]").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        cfg.diff = b.dataset.diff;
+      }));
+
+      document.getElementById("btn-mulai").addEventListener("click", startGame);
+      document.getElementById("btn-play-again").addEventListener("click", startGame);
+      document.getElementById("btn-go-home").addEventListener("click", () => { sfx.click(); showScreen("screen-home"); });
+      document.getElementById("btn-game-exit").addEventListener("click", () => { sfx.click(); stopGame(); showScreen("screen-home"); });
+
+      // Modal
+      const showModal = (id) => document.getElementById(id).classList.add("show");
+      document.getElementById("btn-petunjuk").addEventListener("click", () => { sfx.click(); showModal("modal-petunjuk"); });
+      document.getElementById("btn-kalibrasi").addEventListener("click", () => { sfx.click(); showModal("modal-kalibrasi"); });
+      document.getElementById("btn-game-calib").addEventListener("click", () => { sfx.click(); showModal("modal-kalibrasi"); });
+      document.getElementById("btn-lb-open").addEventListener("click", () => { sfx.click(); renderLB("modal-lb-list"); showModal("modal-lb"); });
+      document.querySelectorAll(".modal-close").forEach((b) => b.addEventListener("click", () => {
+        sfx.click();
+        b.closest(".modal").classList.remove("show");
+      }));
+
+      // Kalibrasi
+      document.getElementById("btn-calib-start").addEventListener("click", startCamera);
+      document.getElementById("btn-calib-stop").addEventListener("click", stopCamera);
+      document.getElementById("inp-sens").addEventListener("input", (e) => {
+        motionSensitivity = Number(e.target.value);
+        document.getElementById("sens-val").textContent = motionSensitivity;
+      });
+
+      // Reset Peringkat
+      const clearLB = () => { localStorage.removeItem(LS_KEY); renderLB("res-lb"); renderLB("modal-lb-list"); };
+      document.getElementById("btn-reset-lb").addEventListener("click", clearLB);
+      document.getElementById("btn-modal-reset-lb").addEventListener("click", clearLB);
+
+      // Mute & Fullscreen
+      document.getElementById("btn-audio").addEventListener("click", (e) => {
+        isMuted = !isMuted;
+        e.currentTarget.classList.toggle("off", isMuted);
+        e.currentTarget.firstChild.textContent = isMuted ? "🔇 " : "🔊 ";
+      });
+      document.getElementById("btn-fs").addEventListener("click", () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      });
+
+      // Keyboard panah kiri/kanan sebagai bonus
+      window.addEventListener("keydown", (e) => {
+        if (!game.running || !game.activeObj) return;
+        if (e.key === "ArrowLeft") {
+          game.activeObj.xPct = Math.max(10, game.activeObj.xPct - 10);
+          game.activeObj.el.style.left = game.activeObj.xPct + "%";
+          highlightZoneAt(game.activeObj.xPct);
+        } else if (e.key === "ArrowRight") {
+          game.activeObj.xPct = Math.min(90, game.activeObj.xPct + 10);
+          game.activeObj.el.style.left = game.activeObj.xPct + "%";
+          highlightZoneAt(game.activeObj.xPct);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
